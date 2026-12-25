@@ -144,6 +144,9 @@ list with its scrollbar or mouse wheel. Hover a face to preview it across the
 planner; move away to restore your saved choice, or click to keep it. Escape,
 clicking outside the list and closing the planner cancel a temporary preview.
 The list labels keep the readable default face while you preview.
+With a version of Antrakt Fonts that supports comparison, **Shift-click Aa**
+to search shared fonts and compare samples. Apply a choice to use it in
+Dungeon Pro, or close the comparison to keep your current font.
 Font selection is available outside combat; the button explains the restriction
 if you try to open it during combat.
 

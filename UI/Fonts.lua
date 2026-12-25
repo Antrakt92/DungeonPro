@@ -11,6 +11,17 @@ local function label(parent, size)
 end
 local function combat() return addon.Read(InCombatLockdown, "boolean") == true end
 local function selection() return addon.Language and addon.Language:GetSelection() or addon.db and addon.db.locale end
+local function pickerLocale()
+    local code = addon.Clean(selection(), "string")
+    if not code or code == "auto" then code = addon.Read(GetLocale, "string") end
+    return code == "enGB" and "enUS" or code
+end
+local function comparison()
+    local provider = addon.Clean(rawget(_G, "AntraktFonts"), "table")
+    if provider and provider == addon.Fonts.provider then
+        return addon.Clean(rawget(provider, "OpenPicker"), "function"), provider
+    end
+end
 
 function Menu:Current()
     return self.popup and self.popup:IsShown() and addon.UI == self.ui and self.ui.frame == self.parent and
@@ -59,6 +70,7 @@ function Menu:Close()
 end
 function Menu:Refresh(ui)
     if ui.fontButton and ui.fontButton.caption then ui.fontButton.caption:SetText("Aa") end
+    if ui.frame and not ui.frame:IsShown() then self.generation = self.generation + 1 end
     if self.popup and self.popup:IsShown() and not self:Current() then self:Close() end
 end
 function Menu:Hint(control, heading, name, description)
@@ -268,13 +280,58 @@ function Menu:Build(ui)
     popup:SetScript("OnEvent", function() if popup:IsShown() then self:Close() end end)
     if type(UISpecialFrames)=="table" then UISpecialFrames[#UISpecialFrames+1]=name end
 end
-function Menu:Open(ui)
+-- The optional comparison can only offer shared faces already permitted by
+-- this planner. Native fonts, other media and the local default stay here.
+function Menu:OpenComparison(ui)
+    local open, provider = comparison()
+    if not open then return false end
+    local owner, db, generation = ui.frame, addon.Clean(addon.db, "table"), self.generation
+    if not db then return false end
+    local revision, locale, game = addon.Fonts.revision, pickerLocale(), addon.Read(GetLocale, "string")
+    local selected = addon.Clean(rawget(db, "fontId"), "string")
+    local function current()
+        return not combat() and owner:IsShown() and game == addon.Read(GetLocale, "string") and
+            locale == pickerLocale() and comparison() == open and provider == addon.Fonts.provider and
+            revision == addon.Fonts.revision and addon.UI == ui and ui.frame == owner and
+            addon.db == db and addon.Clean(rawget(db, "fontId"), "string") == selected and self.generation == generation
+    end
+    local choices, allowed = {}, {}
+    local supports = addon.Clean(rawget(provider, "SupportsLocale"), "function")
+    for _, choice in ipairs(addon.Fonts:Choices()) do
+        if choice.kind == "provider" and addon.Read(supports, "boolean", choice.id, locale) ~= false
+            and addon.Theme.FontAvailable(choice.path) then
+            choices[#choices + 1], allowed[choice.id] = choice, choice.path
+        end
+    end
+    if not current() then return nil end
+    if #choices == 0 then return false end
+    local opened = false
+    local function selectFace(path, id)
+        if not opened or not addon.Clean(id, "string") or not addon.Clean(path, "string")
+            or allowed[id] ~= path or not current() or not addon.Theme.FontAvailable(path) or not current()
+            or not addon.Fonts:Select(id) then return false end
+        opened = false
+        ui:RefreshLanguagePreview()
+        return true
+    end
+    opened = addon.Read(open, "boolean", { owner = owner, locale = locale, size = 14, flags = "",
+        selected = selected, choices = choices, onSelect = selectFace }) == true
+    if not current() then opened = false; return nil end
+    return opened
+end
+
+function Menu:Open(ui, compare)
     if addon.UI~=ui or not ui.frame or not ui.frame:IsShown() then return false end
     if combat() then print("Dungeon Pro: " .. addon.L("FONT_COMBAT")); return false end
     if self.popup and self.popup:IsShown() and self.owner==ui then self:Close(); return false end
     self:Close()
     if addon.Language then addon.Language:Cancel(ui) end
     addon.Fonts:Refresh()
+    if compare then
+        local opened = self:OpenComparison(ui)
+        -- Only a normal failure permits fallback. A replaced planner owns its own UI.
+        if opened ~= false then return opened == true end
+    end
     self:WatchMedia()
     if not self.popup or self.owner~=ui or self.parent~=ui.frame then self:Build(ui) end
     self.ui,self.database=ui,addon.db
@@ -321,14 +378,21 @@ function Menu:Attach(ui)
     end
     control:SetScript("OnClick", function()
         if ui.HideNavigationHint then ui:HideNavigationHint(control) end
-        Menu:Open(ui)
+        Menu:Open(ui, addon.Read(IsShiftKeyDown, "boolean") == true)
     end)
     control:SetScript("OnEnter", function()
         hover(true)
         if ui.DetailContactHint then
             local selected = addon.db.fontId
             local caption = selected and addon.Fonts:Caption() or "Antrakt UI Sans"
-            ui:DetailContactHint(control, addon.L("FONT_LABEL"), caption, addon.L(combat() and "FONT_COMBAT" or "FONT_HELP"), function()
+            local blocked = combat()
+            local help = addon.L(blocked and "FONT_COMBAT" or "FONT_HELP")
+            local open, provider = comparison()
+            if open and not blocked then
+                local hint = addon.Read(rawget(provider, "PickerHint"), "string", pickerLocale())
+                if hint and #hint > 0 and #hint <= 256 and not hint:find("[|%c]") then help = help .. "\n" .. hint end
+            end
+            ui:DetailContactHint(control, addon.L("FONT_LABEL"), caption, help, function()
                 return addon.UI == ui and ui.fontButton == control and ui.frame:IsShown() and addon.db.fontId == selected
             end)
         end
