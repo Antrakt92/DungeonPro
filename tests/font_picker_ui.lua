@@ -184,6 +184,67 @@ check(sorted and row(nil).choice.name == "Antrakt UI Sans", "favorite groups sor
 enter(row("face-01")); click(row("face-01"))
 check(a.db.fontId == "face-01" and a.Fonts.preview == nil and not menu.popup:IsShown(), "click commits face and retires preview")
 check(ui.heading:GetFont() == fonts[1].path and same(), "saved face retains planner context")
+do
+    local options, tip, previousHint, previousShift = nil, nil, ui.DetailContactHint, IsShiftKeyDown
+    IsShiftKeyDown = function() return true end
+    click(ui.fontButton)
+    check(menu.popup:IsShown(), "Shift-click keeps the normal menu with an older collection")
+    menu:Close()
+    local provider = AntraktFonts
+    provider.PickerHint = function(locale) return locale .. " Shift" end
+    provider.SupportsLocale = function(id, locale)
+        if id == "face-03" and locale == "ruRU" then return false end
+    end
+    provider.OpenPicker = function(request) options = request; return true end
+    ui.DetailContactHint = function(_, _, _, _, description) tip = description end
+    enter(ui.fontButton); leave(ui.fontButton)
+    ui.DetailContactHint = previousHint
+    check(tip and tip:find("ruRU Shift", 1, true), "Aa advertises comparison in the current language")
+    unavailable[fonts[4].path] = true
+    a.Fonts:ToggleFavorite("face-02")
+    click(ui.fontButton)
+    check(options and options.owner == ui.frame and options.locale == "ruRU" and options.selected == "face-01"
+        and not menu.popup:IsShown(), "Shift-click opens only the shared comparison for this planner")
+    check(#options.choices == 46 and options.choices[1].id == "face-02" and options.choices[1].favorite,
+        "comparison keeps favorites and excludes unavailable and unsupported faces")
+    check(a.db.fontId == "face-01" and same(), "opening a comparison never changes the saved face or the quest")
+    check(not options.onSelect(fonts[3].path, "face-03") and not options.onSelect(fonts[2].path, "face-01")
+        and a.db.fontId == "face-01", "the callback accepts only listed identities paired with their exact paths")
+    unavailable[fonts[2].path] = true
+    check(not options.onSelect(fonts[2].path, "face-02"), "a disappearing file fails the final availability probe")
+    unavailable[fonts[2].path], unavailable[fonts[4].path] = nil, nil
+    combat = true
+    check(not options.onSelect(fonts[2].path, "face-02"), "combat prevents a comparison write")
+    combat = false
+    local retired = options
+    click(ui.fontButton)
+    check(not retired.onSelect(fonts[2].path, "face-02") and a.db.fontId == "face-01",
+        "a prior comparison cannot overwrite a newer session")
+    check(options.onSelect(fonts[2].path, "face-02") and a.db.fontId == "face-02"
+        and ui.heading:GetFont() == fonts[2].path and same(), "comparison commits and repaints without leaving the quest")
+    check(not options.onSelect(fonts[1].path, "face-01") and a.db.fontId == "face-02",
+        "a successful selection consumes its callback")
+    click(ui.fontButton)
+    ui.frame:Hide(); ui.frame:Show()
+    check(not options.onSelect(fonts[1].path, "face-01"), "closing the planner retires comparison even after reopening")
+    click(ui.fontButton)
+    local prior = catalog.catalogRevision
+    catalog.catalogRevision = string.rep("a", 64)
+    a.Fonts:Refresh()
+    check(not options.onSelect(fonts[1].path, "face-01"), "a replaced catalog retires a pending choice")
+    catalog.catalogRevision = prior
+    provider.OpenPicker = function(request) options = request; ui.frame:Hide(); return false end
+    click(ui.fontButton); ui.frame:Show()
+    check(not menu.popup:IsShown() and not options.onSelect(fonts[1].path, "face-01"),
+        "a provider closing the planner cannot trigger the old picker on return")
+    provider.OpenPicker = function() error("comparison unavailable") end
+    click(ui.fontButton)
+    check(menu.popup:IsShown(), "failed optional comparison falls back to the existing menu")
+    click(row("face-01"))
+    a.Fonts:ToggleFavorite("face-02")
+    provider.OpenPicker, provider.PickerHint, provider.SupportsLocale = nil, nil, nil
+    IsShiftKeyDown = previousShift
+end
 click(ui.fontButton); enter(row(nil))
 check(ui.heading:GetFont() == BASE and a.db.fontId == "face-01", "baseline hover previews without resetting custom preference")
 leave(row(nil)); flush()
